@@ -1129,11 +1129,34 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     el._closeT = setTimeout(() => { el.hidden = true; el.classList.remove("closing"); }, 150);
   }
   function showAnimated(el) { clearTimeout(el._closeT); el.classList.remove("closing"); el.hidden = false; }
-  function openWin(win) { win.style.left = ""; win.style.top = ""; win.style.transform = ""; showAnimated(win); showAnimated($("scrim")); if (!stack.includes(win)) stack.push(win); }
-  function closeWin(win) { hideAnimated(win); const i = stack.indexOf(win); if (i >= 0) stack.splice(i, 1); if (!stack.length) hideAnimated($("scrim")); if (win.id === "detailWin") { S.openId = null; S.editing = false; stopThread(); discardDetailUploads(); } if (win.id === "addWin") discardAddUploads(); if (win.id === "editWin") { editFrame = null; setTimeout(() => { if ($("editWin").hidden) $("editBody").replaceChildren(); }, 250); } if (win.id === "docWin") docState = null; }
+  function openWin(win) { win.style.left = ""; win.style.top = ""; win.style.transform = ""; showAnimated(win); showAnimated($("scrim")); if (!stack.includes(win)) stack.push(win); backSync(); }
+  function closeWin(win) { hideAnimated(win); const i = stack.indexOf(win); if (i >= 0) stack.splice(i, 1); if (!stack.length) hideAnimated($("scrim")); if (win.id === "detailWin") { S.openId = null; S.editing = false; stopThread(); discardDetailUploads(); } if (win.id === "addWin") discardAddUploads(); if (win.id === "editWin") { editFrame = null; setTimeout(() => { if ($("editWin").hidden) $("editBody").replaceChildren(); }, 250); } if (win.id === "docWin") docState = null; backSync(); }
   function closeAllWins() { [...stack].forEach(closeWin); }
   document.addEventListener("click", (e) => { const c = e.target.closest("[data-close]"); if (c) closeWin(c.closest(".win")); });
   $("scrim").addEventListener("click", () => { const t = stack[stack.length - 1]; if (t) closeWin(t); });
+  /* phone Back button / back swipe: close the top window instead of leaving the app */
+  const back = { entries: 0, skip: 0, trim: null };
+  const backLayers = () => stack.length + ($("lightbox").hidden ? 0 : 1);
+  function backSync() {
+    const n = backLayers();
+    if (back.entries < n) { clearTimeout(back.trim); back.trim = null; while (back.entries < n) { history.pushState({ mrphLayer: back.entries + 1 }, ""); back.entries++; } }
+    else if (back.entries > n && !back.trim) back.trim = setTimeout(() => {
+      back.trim = null; const extra = back.entries - backLayers(); if (extra <= 0) return;
+      back.entries -= extra; back.skip++; history.go(-extra);
+    }, 350);
+  }
+  new MutationObserver(backSync).observe($("lightbox"), { attributes: true, attributeFilter: ["hidden"] });
+  window.addEventListener("popstate", () => {
+    if (back.skip) { back.skip--; return; }
+    if (back.entries > 0) back.entries--;
+    if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; }
+    if (!$("picker").hidden) $("picker").hidden = true;
+    const top = stack[stack.length - 1]; if (!top) return;
+    const keep = () => { history.pushState({ mrphLayer: back.entries + 1 }, ""); back.entries++; };
+    if (top.id === "detailWin" && S.editing) { keep(); if (!detailDirty() || window.confirm("Discard your unsaved changes?")) stopEdit(); return; }
+    if (top.id === "addWin" && addEd && addEd.dirty() && !window.confirm("Discard this new order?")) { keep(); return; }
+    closeWin(top);
+  });
   document.addEventListener("keydown", (e) => { if (e.key !== "Escape") return; if (!$("lightbox").hidden) { $("lightbox").hidden = true; return; } if (!$("picker").hidden) { $("picker").hidden = true; return; } if (stack.length) closeWin(stack[stack.length - 1]); });
   document.querySelectorAll("[data-drag]").forEach((head) => {
     head.addEventListener("pointerdown", (e) => {
