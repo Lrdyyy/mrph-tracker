@@ -258,7 +258,7 @@ select.pill option { background: var(--bg); color: var(--ink); }
 .pvthumbs { display: flex; gap: 6px; overflow-x: auto; }
 .pvthumb { all: unset; flex: none; width: 52px; height: 52px; border-radius: 7px; overflow: hidden; border: 2px solid transparent; cursor: pointer; background: var(--panel); }
 .pvthumb[aria-pressed="true"] { border-color: var(--link); }
-.pvthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pvthumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pvhead { display: grid; gap: 2px; }
 .pvhead .mono { font-size: 12px; color: var(--muted); }
 .pvhead strong { font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
@@ -277,7 +277,7 @@ select.pill option { background: var(--bg); color: var(--ink); }
 .pvitem.nopic { grid-template-columns: minmax(0, 1fr) auto; }
 .pvitem .pic { all: unset; width: 46px; height: 46px; border-radius: 7px; overflow: hidden; background: var(--line); display: grid; place-items: center; color: var(--muted); font-size: 18px; }
 .pvitem button.pic { cursor: zoom-in; }
-.pvitem .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pvitem .pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pvitem b { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .pvitem .d { font-size: 12.5px; color: var(--muted); }
 .pvitem .amt { font-weight: 600; }
@@ -382,6 +382,9 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .irows { display: grid; gap: 8px; }
 .irow { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .irow input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.irow textarea.idetails { width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; font-size: 13.5px; resize: vertical; }
+.irow textarea.idetails:focus { border-color: var(--link); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 22%, transparent); }
+.idet { white-space: pre-line; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .irow input:focus { border-color: var(--link); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 22%, transparent); }
 .iprice { display: flex; align-items: center; gap: 4px; }
 .iprice > span { color: var(--muted); font-weight: 700; }
@@ -392,7 +395,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .iphotos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .thumbwrap { position: relative; }
 .thumb { all: unset; cursor: zoom-in; display: block; width: 56px; height: 56px; border-radius: 7px; overflow: hidden; background: var(--line); }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .thumb:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .thumbx { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--ink); color: var(--bg); font-size: 13px; line-height: 20px; padding: 0; cursor: pointer; }
 .addphoto { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px dashed var(--muted); border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; }
@@ -1044,15 +1047,18 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
       b.append(col);
     }
   }
-  async function saveSizes(orderId, sizes, flags) {
-    let hasBl = true, hasCol = true;
+  async function saveSizes(orderId, sizes, flags, details) {
+    let hasBl = true, hasCol = true, hasDet = !!details;
     const pick = (cols) => sb.from("order_items").select(cols).eq("order_id", orderId).order("position");
-    let { data, error } = await pick("position,size,backlights,backlight_colors");
+    let data, error;
+    if (hasDet) { ({ data, error } = await pick("position,size,backlights,backlight_colors,details")); if (error) { hasDet = false; if (details.some(Boolean)) throw new Error(DETAILS_SQL_MSG); } }
+    if (!hasDet) ({ data, error } = await pick("position,size,backlights,backlight_colors"));
     if (error) { hasCol = false; ({ data, error } = await pick("position,size,backlights")); }
     if (error) { hasBl = false; ({ data, error } = await pick("position,size")); if (error) throw error; }
     for (let i = 0; i < (data || []).length; i++) {
       const patch = {}; const want = sizes[i] || null;
       if ((data[i].size || null) !== want) patch.size = want;
+      if (hasDet && (data[i].details || null) !== (details[i] || null)) patch.details = details[i] || null;
       if (hasBl && flags) {
         const f = flags[i] || { on: false, colors: [] };
         if (!!data[i].backlights !== f.on) patch.backlights = f.on;
@@ -1063,6 +1069,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
       if (e2) throw e2; if (!d2 || !d2.length) throw REFUSED;
     }
   }
+  const DETAILS_SQL_MSG = "Item details need a one-time database update. Run details.sql in Supabase (SQL Editor), then save again.";
   async function updateOrder(id, patch) {
     let { data, error } = await sb.from("orders").update(patch).eq("id", id).select("id");
     if (error && patch.payment_status === "Unpaid") ({ data, error } = await sb.from("orders").update({ ...patch, payment_status: null }).eq("id", id).select("id"));
@@ -1187,7 +1194,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
   const money = (n) => (typeof n === "number" && isFinite(n)) ? peso.format(n) : "—";
   function itemsEditor(orderId, items, onChange) {
     const st = { rows: [], uploading: 0, uploaded: [] };
-    const toRow = (r) => ({ key: crypto.randomUUID(), description: r.description || "", size: r.size || "", backlights: !!r.backlights, colors: r.backlights ? ((r.backlight_colors && r.backlight_colors.length) ? [...r.backlight_colors] : [""]) : [], qty: r.qty == null ? "1" : String(Number(r.qty)), price: r.unit_price == null ? "" : String(Number(r.unit_price)), photos: [...(r.photos || [])] });
+    const toRow = (r) => ({ key: crypto.randomUUID(), description: r.description || "", size: r.size || "", details: r.details || "", backlights: !!r.backlights, colors: r.backlights ? ((r.backlight_colors && r.backlight_colors.length) ? [...r.backlight_colors] : [""]) : [], qty: r.qty == null ? "1" : String(Number(r.qty)), price: r.unit_price == null ? "" : String(Number(r.unit_price)), photos: [...(r.photos || [])] });
     st.rows = (items && items.length ? items : [{}]).map(toRow);
     const list = h("div", { class: "irows" });
     if (onChange) list.addEventListener("input", () => onChange());
@@ -1243,6 +1250,8 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
         desc.addEventListener("input", () => { r.description = desc.value; });
         const size = h("input", { class: "isize", value: r.size, maxlength: "80", placeholder: "e.g. 20×60 in", "aria-label": `Size for item ${i + 1}` });
         size.addEventListener("input", () => { r.size = size.value; });
+        const det = h("textarea", { class: "idetails", rows: "2", maxlength: "1000", placeholder: "Details, e.g. With frame – gold, curved sides", "aria-label": `Details for item ${i + 1}` });
+        det.value = r.details; det.addEventListener("input", () => { r.details = det.value; });
         const qty = h("input", { class: "iqty mono", type: "number", min: "0.01", step: "any", inputmode: "decimal", value: r.qty, "aria-label": `Quantity for item ${i + 1}` });
         qty.addEventListener("input", () => { r.qty = qty.value; refreshTotals(); });
         const price = h("input", { class: "mono", type: "number", min: "0", step: "0.01", inputmode: "decimal", value: r.price, placeholder: "0.00", "aria-label": `Price for item ${i + 1}` });
@@ -1251,6 +1260,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
           onclick: () => { st.rows = st.rows.filter((x) => x !== r); render(); } });
         return h("div", { class: "irow" },
           h("div", { class: "ifields" }, desc, size, qty, h("div", { class: "iprice" }, h("span", { text: "₱" }), price), h("span", { class: "iline mono", "data-ltotal": r.key }), rm),
+          det,
           backlightBox(r),
           photoStrip(r));
       }));
@@ -1279,8 +1289,9 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
         return true;
       },
       allPhotos: () => st.rows.flatMap((r) => r.photos),
-      rows: () => st.rows.map((r) => ({ description: r.description.trim(), size: r.size.trim(), backlights: r.backlights, backlight_colors: r.colors.filter((c) => c.trim()), qty: r.qty === "" ? 1 : Number(r.qty), unit_price: r.price === "" || !isFinite(Number(r.price)) ? null : Number(r.price), photos: r.photos.slice() })),
+      rows: () => st.rows.map((r) => ({ description: r.description.trim(), size: r.size.trim(), details: r.details.trim(), backlights: r.backlights, backlight_colors: r.colors.filter((c) => c.trim()), qty: r.qty === "" ? 1 : Number(r.qty), unit_price: r.price === "" || !isFinite(Number(r.price)) ? null : Number(r.price), photos: r.photos.slice() })),
       sizes: () => st.rows.map((r) => r.size.trim().slice(0, 80)),
+      details: () => st.rows.map((r) => r.details.trim().slice(0, 1000)),
       flags: () => st.rows.map((r) => ({ on: !!r.backlights, colors: r.backlights ? r.colors.map((c) => c.trim().slice(0, 40)) : [] })),
       validate() {
         const bad = st.rows.findIndex((r) => !r.description.trim());
@@ -1303,7 +1314,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     const rows = items.map((r) => {
       const q = Number(r.qty), p = r.unit_price == null ? null : Number(r.unit_price); const l = p == null ? null : q * p; if (l != null) { t += l; any = true; }
       return h("div", { class: "irow ro" },
-        h("div", { class: "ifields" }, h("span", { class: "idesc v" }, r.description, r.backlights ? h("span", { class: "bl", text: blText(r) }) : null), h("span", { class: "isize" + (r.size ? " v" : " blank"), text: r.size || "—" }), h("span", { class: "iqty mono", text: "×" + (Number.isInteger(q) ? q : q.toFixed(2)) }),
+        h("div", { class: "ifields" }, h("span", { class: "idesc v" }, r.description, r.backlights ? h("span", { class: "bl", text: blText(r) }) : null, r.details ? h("div", { class: "idet", text: r.details }) : null), h("span", { class: "isize" + (r.size ? " v" : " blank"), text: r.size || "—" }), h("span", { class: "iqty mono", text: "×" + (Number.isInteger(q) ? q : q.toFixed(2)) }),
           h("span", { class: "iprice mono", text: money(p) }), h("span", { class: "iline mono", text: money(l) }), h("span")),
         r.photos && r.photos.length ? h("div", { class: "iphotos" }, r.photos.map((p2) => thumb(p2))) : null);
     });
@@ -1336,7 +1347,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     if (!items) { const { data } = await sb.from("order_items").select("*").eq("order_id", o.id).order("position"); items = data || []; }
     const contact = ((o.remarks || "").match(/contact(?: (?:no\.?|number))?\s*[:：]\s*([^;\n]+)/i) || [])[1] || "";
     const out = [];
-    for (const r of items) out.push({ name: r.description || "", dims: r.size || "", details: r.backlights ? blText(r) : "", qty: Number(r.qty || 1), price: r.unit_price == null ? 0 : Number(r.unit_price), photo: r.photos && r.photos[0] ? await photoData(r.photos[0]) : "" });
+    for (const r of items) out.push({ name: r.description || "", dims: r.size || "", details: [r.details || "", r.backlights ? blText(r) : ""].filter(Boolean).join("\n"), qty: Number(r.qty || 1), price: r.unit_price == null ? 0 : Number(r.unit_price), photo: r.photos && r.photos[0] ? await photoData(r.photos[0]) : "" });
     await BillDB.set("handoff", { at: Date.now(), want, orderId: o.id, orderNo: o.orderNo || "", name: o.name || "", company: o.company || "", address: o.address || "", contact: contact.trim(), invoiceNo: o.invoiceNo || "", jobOrderNo: o.jobOrderNo || "", items: out });
     if (btn) { btn.disabled = false; btn.textContent = btnText; }
     openEditor(o, want);
@@ -1444,6 +1455,56 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     openDetail(id);
     if (doc === "INV" || doc === "JO") openDoc(o, doc);
   }
+  /* keep the order's items and its invoice's items the same */
+  function dataUrlBlob(u) {
+    const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(u || ""); if (!m) return null;
+    const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); const b = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i);
+    return new Blob([b], { type: m[1] || "image/jpeg" });
+  }
+  async function fetchItems(orderId) {
+    const q = (cols) => sb.from("order_items").select(cols).eq("order_id", orderId).order("position");
+    let { data, error } = await q("description,size,details,backlights,backlight_colors,qty,unit_price,photos,position");
+    if (error) ({ data, error } = await q("description,size,backlights,backlight_colors,qty,unit_price,photos,position"));
+    if (error) throw error; return data || [];
+  }
+  const itemSig = (rows) => JSON.stringify(rows.map((r) => [r.description || "", r.size || "", r.details || "", Number(r.qty || 1), r.unit_price == null ? 0 : Number(r.unit_price), (r.photos || []).length ? 1 : 0]));
+  // invoice → order: the invoice was saved, copy its items into the order
+  async function itemsFromInvoice(o, invItems) {
+    const its = invItems.filter((i) => i && (String(i.name || "").trim() || String(i.dims || "").trim() || String(i.details || "").trim() || Number(i.price) || i.photo)).slice(0, 50);
+    if (!its.length) return false;
+    const cur = await fetchItems(o.id);
+    const rows = [];
+    for (let k = 0; k < its.length; k++) {
+      const i = its[k], c = cur[k] || {};
+      const details = String(i.details || "").split("\n").filter((ln) => !/^\s*Backlights\b/i.test(ln)).join("\n").trim().slice(0, 1000);
+      rows.push({ description: String(i.name || "").trim().slice(0, 300) || String(i.dims || "").trim().slice(0, 300) || "Item", size: String(i.dims || "").trim().slice(0, 80), details,
+        qty: Number(i.qty) > 0 ? Number(i.qty) : 1, unit_price: Math.round((Number(i.price) || 0) * 100) / 100, photos: (c.photos || []).slice(), photo: i.photo,
+        backlights: !!c.backlights, colors: c.backlights ? (c.backlight_colors || []) : [] });
+    }
+    const needPhoto = rows.some((r) => !r.photos.length && /^data:image\//.test(r.photo || ""));
+    if (itemSig(rows) === itemSig(cur) && !needPhoto) return false;
+    for (const r of rows) if (!r.photos.length && /^data:image\//.test(r.photo || "")) { try { const b = dataUrlBlob(r.photo); if (b) r.photos = [await uploadPhoto(o.id, b)]; } catch (e) { /* photo is optional */ } }
+    const { error } = await sb.rpc("save_order_items", { p_order: o.id, p_items: rows.map((r) => ({ description: r.description, qty: r.qty, unit_price: r.unit_price, photos: r.photos })) });
+    if (error) throw error;
+    try { await saveSizes(o.id, rows.map((r) => r.size), rows.map((r) => ({ on: r.backlights, colors: r.colors })), rows.map((r) => r.details)); }
+    catch (e) { if (e.message !== DETAILS_SQL_MSG) throw e; await saveSizes(o.id, rows.map((r) => r.size), rows.map((r) => ({ on: r.backlights, colors: r.colors }))); }
+    const keep = new Set(rows.flatMap((r) => r.photos));
+    removePhotos(cur.flatMap((r) => r.photos || []).filter((p) => !keep.has(p)));
+    return true;
+  }
+  // order → invoice: the order's items changed, queue them for its invoice and push it to the team
+  async function itemsToInvoice(o) {
+    try {
+      const { inv } = await findDocs(o); if (!inv) return;
+      const items = await fetchItems(o.id); const out = [];
+      for (const r of items) out.push({ name: r.description || "", dims: r.size || "", details: [r.details || "", r.backlights ? blText(r) : ""].filter(Boolean).join("\n"), qty: Number(r.qty || 1), price: r.unit_price == null ? 0 : Number(r.unit_price), photo: r.photos && r.photos[0] ? await photoData(r.photos[0]) : "" });
+      const q = ((await BillDB.get("orderSync")) || []).filter((x) => x.orderId !== o.id);
+      q.push({ orderId: o.id, at: Date.now(), items: out }); await BillDB.set("orderSync", q);
+      const fr = h("iframe", { src: "billing.html?sync=1", "data-sync": "1", title: "" }); fr.style.cssText = "position:fixed;left:-9999px;top:0;width:10px;height:10px;opacity:0;pointer-events:none";
+      document.body.append(fr); setTimeout(() => fr.remove(), 60000);
+    } catch (e) { /* the invoice catches up next time it's opened */ }
+  }
   let linking = false;
   async function applyBillingLinks() {
     if (linking || !S.loaded || !can.edit()) return; linking = true;
@@ -1454,8 +1515,10 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
         const o = S.orders.find((x) => x.id === l.orderId);
         if (!o) continue;
         const patch = {}; if (l.patch.invoice_no && l.patch.invoice_no !== o.invoiceNo) patch.invoice_no = String(l.patch.invoice_no).slice(0, 100); if (l.patch.job_order_no && l.patch.job_order_no !== o.jobOrderNo) patch.job_order_no = String(l.patch.job_order_no).slice(0, 100);
-        if (!Object.keys(patch).length) continue;
-        try { await updateOrder(o.id, patch); if (patch.invoice_no) o.invoiceNo = patch.invoice_no; if (patch.job_order_no) o.jobOrderNo = patch.job_order_no; toast(`${o.orderNo || o.name}: ${[patch.invoice_no, patch.job_order_no].filter(Boolean).join(" · ")} saved to the order`); }
+        try {
+          if (Object.keys(patch).length) { await updateOrder(o.id, patch); if (patch.invoice_no) o.invoiceNo = patch.invoice_no; if (patch.job_order_no) o.jobOrderNo = patch.job_order_no; toast(`${o.orderNo || o.name}: ${[patch.invoice_no, patch.job_order_no].filter(Boolean).join(" · ")} saved to the order`); }
+          if (Array.isArray(l.patch.items) && await itemsFromInvoice(o, l.patch.items)) { toast(`${o.orderNo || o.name}: items updated from the invoice`); if (S.openId === o.id && !detailDirty()) loadItems(); }
+        }
         catch (e) { left.push(l); }
       }
       await BillDB.set("links", left); paint();
@@ -1475,7 +1538,8 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
   }
   async function loadItems() {
     const id = S.openId; if (!id) return;
-    let { data, error } = await sb.from("order_items").select("description,size,backlights,backlight_colors,qty,unit_price,photos,position").eq("order_id", id).order("position");
+    let { data, error } = await sb.from("order_items").select("description,size,details,backlights,backlight_colors,qty,unit_price,photos,position").eq("order_id", id).order("position");
+    if (error) ({ data, error } = await sb.from("order_items").select("description,size,backlights,backlight_colors,qty,unit_price,photos,position").eq("order_id", id).order("position"));
     if (error) ({ data, error } = await sb.from("order_items").select("description,size,backlights,qty,unit_price,photos,position").eq("order_id", id).order("position"));
     if (error) ({ data, error } = await sb.from("order_items").select("description,size,qty,unit_price,photos,position").eq("order_id", id).order("position"));
     if (S.openId !== id) return;
@@ -1523,7 +1587,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
         if (l != null) { t += l; any = true; }
         const bits = [r.size, r.backlights ? blText(r) : null, "×" + (Number.isInteger(q) ? q : q.toFixed(2)), p == null ? null : money(p)].filter(Boolean).join(" · ");
         return h("div", { class: "pvitem" + (r.photos && r.photos.length ? "" : " nopic") }, r.photos && r.photos.length ? pic(r.photos[0], "pic") : null,
-          h("div", null, h("b", { text: r.description || "Untitled item" }), h("span", { class: "d", text: bits })), h("span", { class: "amt mono", text: money(l) }));
+          h("div", null, h("b", { text: r.description || "Untitled item" }), h("span", { class: "d", text: bits }), r.details ? h("span", { class: "d idet", style: "display:block", text: r.details }) : null), h("span", { class: "amt mono", text: money(l) }));
       }));
     const total = any ? Math.round(t * 100) / 100 : o.amount;
     const contact = ((o.remarks || "").match(/contact(?: (?:no\.?|number))?\s*[:：]\s*([^;\n]+)/i) || [])[1];
@@ -1624,12 +1688,13 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
       if (iChanged) {
         const { error } = await sb.rpc("save_order_items", { p_order: o.id, p_items: detailEd.value() });
         if (error) throw error;
-        await saveSizes(o.id, detailEd.sizes(), detailEd.flags());
+        await saveSizes(o.id, detailEd.sizes(), detailEd.flags(), detailEd.details());
         const keep = new Set(detailEd.allPhotos());
         removePhotos([...(S.items || []).flatMap((r) => r.photos || []), ...detailEd.newUploads()].filter((p) => !keep.has(p)));
       }
       snapshotVals = null; detailEd = null;
       S.editing = false; applyMode(); toast(`Saved ${o.orderNo}`); loadItems(); loadHistory();
+      if (iChanged) itemsToInvoice(o);
       loadOrders();
       return;
     } catch (e) { err.textContent = dbMsg(e); }
@@ -1815,11 +1880,11 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
       p_status: S.view.startsWith("st:") ? S.view.slice(3) : "Pending", p_assignee: S.view === "mine" ? S.user.id : null, p_items: addEd.value(), p_payment: pay === "Unpaid" ? "Partial Payment" : pay });
     btn.disabled = false; btn.textContent = "Add order";
     if (error) { errEl.textContent = dbMsg(error); return; }
-    const newId = addId, sizes = addEd.sizes(), flags = addEd.flags(); addEd = null; closeWin($("addWin")); toast(`Added ${data}`);
+    const newId = addId, sizes = addEd.sizes(), flags = addEd.flags(), dets = addEd.details(); addEd = null; closeWin($("addWin")); toast(`Added ${data}`);
     const patch = { company }; if (pay === "Unpaid") patch.payment_status = "Unpaid";
     if (extra.invoice) patch.invoice_no = extra.invoice; if (extra.jo) patch.job_order_no = extra.jo; if (extra.remarks) patch.remarks = extra.remarks;
     try { await updateOrder(newId, patch); } catch (e2) { toast(`Added ${data}, but the company, invoice/JO no. or remarks didn't save. Open the order and set them again.`); }
-    if (sizes.some(Boolean) || flags.some((f) => f.on)) { try { await saveSizes(newId, sizes, flags); } catch (e3) { toast(`Added ${data}, but the item sizes didn't save. Open the order and set them again.`); } }
+    if (sizes.some(Boolean) || flags.some((f) => f.on) || dets.some(Boolean)) { try { await saveSizes(newId, sizes, flags, dets); } catch (e3) { toast(e3.message === DETAILS_SQL_MSG ? e3.message : `Added ${data}, but the item sizes/details didn't save. Open the order and set them again.`); } }
     loadOrders();
   });
 

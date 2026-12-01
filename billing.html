@@ -68,7 +68,7 @@
   .item .x{position:absolute;top:6px;right:6px}
   .item .amt{text-align:right;font-weight:600;align-self:end;padding-bottom:8px}
   .photoRow{grid-column:1/-1;display:flex;gap:10px;align-items:center}
-  .photoRow img{width:84px;height:60px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+  .photoRow img{width:84px;height:60px;object-fit:contain;background:#f8fafc;border-radius:6px;border:1px solid var(--line)}
   .photoRow .ph0{width:84px;height:60px;border:1px dashed #cbd5e1;border-radius:6px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:11px}
   body.mode-inv .jo-only{display:none!important}
   body.mode-jo .inv-only{display:none!important}
@@ -98,7 +98,7 @@
   table.iv-items tbody td{padding-top:14px}
   table.iv-items tbody tr:first-child td{padding-top:26px}
   .iv-items .ph{width:120px;padding-left:0}
-  .iv-items .ph img{width:110px;height:84px;object-fit:cover;display:block;margin-top:2px}
+  .iv-items .ph img{max-width:110px;max-height:160px;width:auto;height:auto;object-fit:contain;display:block;margin-top:2px}
   .iv-items .desc b{display:block;font-weight:700}
   .iv-items .desc i{display:block}
   .iv-items tbody tr:first-child td.num{padding-top:41px}
@@ -150,7 +150,7 @@
   .jo-row .k{flex:none;width:184px}
   .jo-row .k.short{width:auto;margin-right:8px}
   .jo-qty{color:#e00000;font-weight:700;text-decoration:underline;margin-left:110px}
-  .jo-photo{display:block;width:100%;height:80mm;object-fit:cover;margin-top:14px;break-before:avoid;page-break-before:avoid}
+  .jo-photo{display:block;max-width:100%;max-height:110mm;width:auto;height:auto;object-fit:contain;margin-left:auto;margin-right:auto;margin-top:14px;break-before:avoid;page-break-before:avoid}
   .jo-note{text-align:center;color:#e00000;font-weight:700;margin-top:36px;white-space:pre-line;break-inside:avoid;page-break-inside:avoid}
 
   /* ================= MODALS ================= */
@@ -456,6 +456,25 @@
     const cur = q.find(x => x.orderId===orderId);
     if(cur) Object.assign(cur.patch, patch); else q.push({orderId, patch});
     await DB.set('links', q);
+  }
+  // Order -> invoice: the tracker queues an order's items after they're edited; copy them into that order's invoice (and its job order).
+  async function applyOrderSync(){
+    const q = (await DB.get('orderSync')) || []; if(!q.length) return false;
+    let changed = false; const left = [];
+    for(const s of q){
+      const k = records.findIndex(r => r.type==='INV' && r.orderId===s.orderId);
+      if(k < 0){ if(Date.now() - (s.at||0) < 7*864e5) left.push(s); continue; }
+      const cur = records[k];
+      const items = (Array.isArray(s.items) ? s.items : []).slice(0,200).map((it, n) => ({ name: str(it?.name), dims: str(it?.dims), details: str(it?.details),
+        qty: num(it?.qty)||1, price: num(it?.price), photo: safeImg(it?.photo) || (cur.items[n] ? cur.items[n].photo : '') }));
+      if(!items.length || JSON.stringify(items) === JSON.stringify(cur.items)) continue;
+      const upd = clone(cur); upd.items = items; upd.savedAt = new Date().toISOString(); records[k] = upd;
+      const jo = joFor(upd.id); if(jo) records[records.indexOf(jo)] = buildJO(upd, jo);
+      changed = true;
+    }
+    await DB.set('orderSync', left);
+    if(changed) await DB.set('records', records);
+    return changed;
   }
   const saveRecords = async () => { const ok = await DB.set('records', records); await syncPush(); return ok; };
 
@@ -797,7 +816,7 @@
     let jo = joFor(inv.id);
     if(jo){ const updated = buildJO(inv, jo); records[records.indexOf(jo)] = updated; jo = updated; }
     const ok = await saveRecords(); if(ok) noteNumber('INV', oldNumber, inv.number); dirty = false; renderBanner();
-    if(ok && inv.orderId) await linkOrder(inv.orderId, Object.assign({invoice_no: inv.number}, jo ? {job_order_no: jo.number} : {}));
+    if(ok && inv.orderId) await linkOrder(inv.orderId, Object.assign({invoice_no: inv.number, items: clone(inv.items)}, jo ? {job_order_no: jo.number} : {}));
     toast(!ok ? "Couldn't save — browser storage is full or blocked"
        : isNew ? `Invoice ${inv.number} created — next will be ${nextInvoiceNumber(inv.date)}` : jo ? `Updated ${inv.number} and ${jo.number}` : `Updated ${inv.number}`);
   }
@@ -999,14 +1018,17 @@
       if(e.data === 'print'){ try{ window.print(); }catch(err){} }
       if(e.data === 'reload'){ records = ((await DB.get('records')) || []).map(cleanRecord).filter(Boolean); showDoc(true); }
     });
+    await applyOrderSync();
     showDoc(false);
     await cloudInit();
     const changed = await pullFor(P0.get('id'));
-    if(changed || !shown) showDoc(true);
+    const synced = await applyOrderSync(); if(synced) syncPush();
+    if(changed || synced || !shown) showDoc(true);
     return;
   }
   await cloudInit();
   { await pullAll(); if(canWrite){ const any = (await cloud.from('billing_kv').select('key').eq('key','companies').maybeSingle()).data; if(!any) pushKv('companies'); pushKv('seq'); } }
+  await applyOrderSync();
   DB.set('companies', companies); if(records.length){ DB.set('records', records); if(P0.get('sync')) await syncPush(); else if(!P0.get('embed')) syncPush(); }
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}   // ask the phone not to auto-clear data
   if('serviceWorker' in navigator && location.protocol.startsWith('http')){
