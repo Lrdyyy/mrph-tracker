@@ -309,6 +309,16 @@ select.pill option { background: var(--bg); color: var(--ink); }
   .pvhero { height: 220px; }
 }
 .panehead { padding: 10px 16px; font-size: 13px; font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--line); }
+/* order pop-up (view mode) on wide screens: centered landscape card, details left, thread/updates right */
+@media (min-width: 761px) {
+  .win.xl.view { left: 50%; top: 50%; right: auto; bottom: auto; width: min(1100px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 48px)); max-height: none; transform: translate(-50%, -50%); border: 1px solid var(--line); border-radius: 12px; }
+  .win.xl.view .split { display: grid; overflow: hidden; }
+  .win.xl.view .split > .pane + .pane { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
+  .win.xl.view .panehead { grid-column: 1; grid-row: 1; }
+  .win.xl.view .ptabs { grid-column: 2; grid-row: 1; border-left: 1px solid var(--line); }
+  .win.xl.view .preview { grid-column: 1; grid-row: 2 / 4; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
+  .win.xl.view .tpane { grid-column: 2; grid-row: 2 / 4; height: auto; min-height: 0; }
+}
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
 .field { display: grid; gap: 4px; }
