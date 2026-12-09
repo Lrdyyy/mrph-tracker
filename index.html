@@ -309,15 +309,19 @@ select.pill option { background: var(--bg); color: var(--ink); }
   .pvhero { height: 220px; }
 }
 .panehead { padding: 10px 16px; font-size: 13px; font-weight: 700; color: var(--muted); border-bottom: 1px solid var(--line); }
-/* order pop-up (view mode) on wide screens: centered landscape card, details left, thread/updates right */
+/* order pop-up (view mode) on wide screens: centered landscape card. Left: order details. Right: photos, then thread/updates */
+.pvpics { padding: 14px 16px 0; background: var(--bg); }
+.pvpics:empty { display: none; }
 @media (min-width: 761px) {
   .win.xl.view { left: 50%; top: 50%; right: auto; bottom: auto; width: min(1100px, calc(100vw - 48px)); height: min(720px, calc(100dvh - 48px)); max-height: none; transform: translate(-50%, -50%); border: 1px solid var(--line); border-radius: 12px; }
   .win.xl.view .split { display: grid; overflow: hidden; }
-  .win.xl.view .split > .pane + .pane { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
-  .win.xl.view .panehead { grid-column: 1; grid-row: 1; }
-  .win.xl.view .ptabs { grid-column: 2; grid-row: 1; border-left: 1px solid var(--line); }
-  .win.xl.view .preview { grid-column: 1; grid-row: 2 / 4; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); }
-  .win.xl.view .tpane { grid-column: 2; grid-row: 2 / 4; height: auto; min-height: 0; }
+  .win.xl.view .split > .pane + .pane { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; }
+  .win.xl.view .panehead { display: none; }
+  .win.xl.view .preview { grid-column: 1; grid-row: 1 / 4; max-height: none; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--line); padding-top: 18px; }
+  .win.xl.view .pvpics { grid-column: 2; grid-row: 1; background: var(--panel); }
+  .win.xl.view .pvhero { height: 210px; }
+  .win.xl.view .ptabs { grid-column: 2; grid-row: 2; }
+  .win.xl.view .tpane { grid-column: 2; grid-row: 3; height: auto; min-height: 0; }
 }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 @media (max-width: 520px) { .grid2 { grid-template-columns: 1fr; } }
@@ -584,6 +588,7 @@ details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
     <div class="pane"><div class="win-body" id="dBody" style="flex:1"></div><div class="win-foot" id="dFoot"></div></div>
     <div class="pane">
       <div class="panehead">Preview</div>
+      <div class="pvpics" id="pvPics"></div>
       <div class="preview" id="preview" aria-live="polite"></div>
       <div class="ptabs" role="group" aria-label="Thread or updates">
         <button class="ptab" type="button" id="tHead" aria-pressed="true">Thread</button>
@@ -1622,7 +1627,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
   function livePreview() { clearTimeout(pvTimer); pvTimer = setTimeout(() => { if (S.editing) paintPreview(); }, 120); }
   function paintPreview() {
     const box = $("preview"); const saved = S.orders.find((x) => x.id === S.openId);
-    if (!saved) { box.replaceChildren(); return; }
+    if (!saved) { box.replaceChildren(); $("pvPics").replaceChildren(); return; }
     const f = S.editing ? readForm() : null;
     const o = f ? { ...saved, ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])) } : saved;
     if (f && !PAYMENTS.includes(o.paymentStatus)) o.paymentStatus = "Unpaid";
@@ -1651,7 +1656,8 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     const total = any ? Math.round(t * 100) / 100 : o.amount;
     const contact = ((o.remarks || "").match(/contact(?: (?:no\.?|number))?\s*[:：]\s*([^;\n]+)/i) || [])[1];
     const meta = [["Status", o.status], ["Payment", o.paymentStatus], ["Company", o.company || "—"], ["Contact", contact && contact.trim()], ["Assignee", o.assignee ? nameOf(o.assignee) : "Unassigned"], ["Invoice No.", o.invoiceNo || "—"], ["Job Order No.", o.jobOrderNo || "—"], ["Address", o.address], ["Remarks", o.remarks]].filter(([, v]) => v);
-    box.replaceChildren(hero, head, tags, list, h("div", { class: "pvtotal" }, h("span", { text: "Total" }), h("span", { class: "itotal mono", text: money(total) })),
+    $("pvPics").replaceChildren(hero);
+    box.replaceChildren(head, tags, list, h("div", { class: "pvtotal" }, h("span", { text: "Total" }), h("span", { class: "itotal mono", text: money(total) })),
       h("dl", { class: "pvmeta" }, meta.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })])), ...(S.editing ? [] : viewExtras(o)));
   }
   function readForm() { const f = $("dBody").querySelector("[data-form]"); if (!f) return null; const o = {}; for (const [k] of EDIT_FIELDS) { const el = f.querySelector(`[name="${k}"]`); if (el) o[k] = el.value; } return o; }
@@ -1662,7 +1668,7 @@ const ALLOW_SIGNUP = CFG.ALLOW_SIGNUP === true;
     const o = S.orders.find((x) => x.id === S.openId); const body = $("dBody"), foot = $("dFoot");
     body.replaceChildren(); foot.replaceChildren();
     paintPreview();
-    if (!o) { $("dKicker").textContent = ""; $("dTitle").textContent = "Order removed"; S.editing = false; applyMode(); $("preview").replaceChildren(h("p", { class: "meta", text: "Someone deleted this order." })); $("viewFoot").replaceChildren(h("div", { class: "right" }, h("button", { class: "btn", type: "button", "data-close": true, text: "Close" }))); return; }
+    if (!o) { $("dKicker").textContent = ""; $("dTitle").textContent = "Order removed"; S.editing = false; applyMode(); $("preview").replaceChildren(h("p", { class: "meta", text: "Someone deleted this order." })); $("pvPics").replaceChildren(); $("viewFoot").replaceChildren(h("div", { class: "right" }, h("button", { class: "btn", type: "button", "data-close": true, text: "Close" }))); return; }
     $("dKicker").textContent = o.orderNo || ""; $("dTitle").textContent = o.name || "Untitled";
     if (!S.editing) {
       snapshotVals = null; detailEd = null; applyMode();
